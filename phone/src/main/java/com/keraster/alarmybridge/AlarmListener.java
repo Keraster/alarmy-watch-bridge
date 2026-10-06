@@ -9,9 +9,11 @@ public class AlarmListener extends NotificationListenerService {
     public static volatile AlarmListener instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock lock;
+    private long removalGraceUntil;
     private final Runnable reconcile = () -> publish();
     private final Runnable heartbeat = new Runnable() { public void run() { publish(); handler.postDelayed(this, 15000); } };
     @Override public void onListenerConnected() {
+        cleanup();
         instance = this;
         lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlarmyBridge:phone");
         handler.post(heartbeat);
@@ -28,6 +30,7 @@ public class AlarmListener extends NotificationListenerService {
     }
     @Override public void onNotificationRemoved(StatusBarNotification n) {
         if (!AlarmRule.PACKAGE.equals(n.getPackageName())) return;
+        removalGraceUntil = SystemClock.elapsedRealtime() + 900;
         // Replacement during missions can remove/repost the same notification.
         handler.removeCallbacks(reconcile); handler.postDelayed(reconcile, 900);
     }
@@ -50,6 +53,9 @@ public class AlarmListener extends NotificationListenerService {
                     (n.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0,
                     p.getString("channel", null), p.getInt("id", -1));
             }
+            // Queries and heartbeats must observe the same replacement grace period.
+            if (!active && p.getBoolean("enabled", true) && p.getBoolean("active", false)
+                    && SystemClock.elapsedRealtime() < removalGraceUntil) return;
             if (active && lock != null && !lock.isHeld()) lock.acquire();
             if (!active && lock != null && lock.isHeld()) lock.release();
             long rev = p.getLong("revision", 0) + 1;

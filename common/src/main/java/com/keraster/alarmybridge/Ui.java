@@ -10,6 +10,7 @@ public final class Ui {
         ScrollView scroll = new ScrollView(a);
         scroll.setFillViewport(true); scroll.setBackgroundColor(Color.rgb(13, 20, 29));
         LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL);
+        box.setFocusableInTouchMode(true); box.requestFocus();
         int p = (int)(a.getResources().getDisplayMetrics().density * (watch ? 28 : 24));
         box.setPadding(p, p, p, p); scroll.addView(box); a.setContentView(scroll); return box;
     }
