@@ -34,7 +34,7 @@ public class WatchActivity extends Activity {
         status.setText((BuzzService.instance != null ? "Приём включён" : "Включи приём")
             + "\n" + (p.getBoolean("active", false) ? "Выключи Alarmy на телефоне" : "Жду будильник")
             + "\nФон: " + (battery ? "разрешён" : "нужна настройка")
-            + (p.contains("receivedAt") ? "\nСвязь: " + ((System.currentTimeMillis()-p.getLong("receivedAt", 0))/1000) + " с назад" : "\nНет сигнала телефона")
+            + (p.contains("receivedAt") ? "\nПоследний обмен: " + ((System.currentTimeMillis()-p.getLong("receivedAt", 0))/1000) + " с назад\nВ ожидании опрос отключён" : "\nНет сигнала телефона")
             + (p.contains("error") ? "\n" + p.getString("error", "") : ""));
     }
     @Override public void onResume() { super.onResume(); h.post(ticker); Link.send(this, Link.QUERY, ""); }

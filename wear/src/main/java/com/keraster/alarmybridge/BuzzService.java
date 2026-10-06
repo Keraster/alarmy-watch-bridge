@@ -14,7 +14,10 @@ public class BuzzService extends Service {
     private boolean vibrating;
     private long testUntil;
     private final Runnable tick = new Runnable() {
-        public void run() { apply(); Link.send(BuzzService.this, Link.QUERY, ""); h.postDelayed(this, 15000); }
+        public void run() {
+            apply();
+            if (vibrating) { Link.send(BuzzService.this, Link.QUERY, ""); h.postDelayed(this, 15000); }
+        }
     };
     @Override public void onCreate() {
         super.onCreate(); instance = this;
@@ -23,7 +26,8 @@ public class BuzzService extends Service {
         NotificationChannel channel = new NotificationChannel("bridge", "Связь с Alarmy", NotificationManager.IMPORTANCE_LOW);
         channel.setSound(null, null); channel.enableVibration(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
-        startForeground(1, notification()); h.post(tick);
+        startForeground(1, notification());
+        apply(); Link.send(this, Link.QUERY, "");
     }
     private Notification notification() {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, WatchActivity.class), PendingIntent.FLAG_IMMUTABLE);
@@ -37,7 +41,10 @@ public class BuzzService extends Service {
             try {
                 if (Link.TEST.equals(path)) {
                     testUntil = SystemClock.elapsedRealtime() + 10000;
-                    h.postDelayed(this::apply, 10050);
+                    h.postDelayed(() -> {
+                        apply();
+                        Link.send(this, Link.ACK, vibrating ? "вибрация включена" : "готовы, ожидание");
+                    }, 10050);
                 } else if (Link.STATE.equals(path)) {
                     var j = new JSONObject(payload); long rev = j.getLong("revision"); var p = Link.prefs(this);
                     if (!AlarmRule.acceptRevision(p.getLong("revision", -1), rev)) return;
@@ -63,6 +70,8 @@ public class BuzzService extends Service {
             vibrator.cancel(); if (wake.isHeld()) wake.release();
         }
         vibrating = should;
+        h.removeCallbacks(tick);
+        if (should) h.postDelayed(tick, 15000);
     }
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (i != null && i.getAction() != null) receive(i.getAction(), i.getStringExtra("payload"));

@@ -10,13 +10,13 @@ public class AlarmListener extends NotificationListenerService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock lock;
     private long removalGraceUntil;
+    private boolean forceReply;
     private final Runnable reconcile = () -> publish();
-    private final Runnable heartbeat = new Runnable() { public void run() { publish(); handler.postDelayed(this, 15000); } };
     @Override public void onListenerConnected() {
         cleanup();
         instance = this;
         lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlarmyBridge:phone");
-        handler.post(heartbeat);
+        refresh();
     }
     @Override public void onListenerDisconnected() { cleanup(); }
     @Override public void onDestroy() { cleanup(); super.onDestroy(); }
@@ -39,7 +39,7 @@ public class AlarmListener extends NotificationListenerService {
         Link.prefs(this).edit().putString("candidateChannel", n.getNotification().getChannelId())
             .putInt("candidateId", n.getId()).putLong("candidateAt", System.currentTimeMillis()).apply();
     }
-    public void refresh() { handler.removeCallbacks(reconcile); handler.post(reconcile); }
+    public void refresh() { handler.post(() -> { forceReply = true; publish(); }); }
     public void publish() {
         if (instance != this) return;
         try {
@@ -53,14 +53,19 @@ public class AlarmListener extends NotificationListenerService {
                     (n.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0,
                     p.getString("channel", null), p.getInt("id", -1));
             }
-            // Queries and heartbeats must observe the same replacement grace period.
+            // Queries must observe the same replacement grace period.
             if (!active && p.getBoolean("enabled", true) && p.getBoolean("active", false)
                     && SystemClock.elapsedRealtime() < removalGraceUntil) return;
             if (active && lock != null && !lock.isHeld()) lock.acquire();
             if (!active && lock != null && lock.isHeld()) lock.release();
+            boolean changed = active != p.getBoolean("active", false);
+            if (!changed && !forceReply) return;
+            forceReply = false;
             long rev = p.getLong("revision", 0) + 1;
             p.edit().putLong("revision", rev).putBoolean("active", active).commit();
-            Link.send(this, Link.STATE, new JSONObject().put("revision", rev).put("active", active).toString());
+            String payload = new JSONObject().put("revision", rev).put("active", active).toString();
+            Link.saveState(this, payload);
+            Link.send(this, Link.STATE, payload);
         } catch (Exception e) { Link.error(this, e.toString()); }
     }
 }
