@@ -5,7 +5,10 @@ public class BootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) return;
         if (Link.prefs(c).getBoolean("enabled", false)) {
-            try { c.startForegroundService(new Intent(c, BuzzService.class)); }
+            try {
+                if (Link.prefs(c).getBoolean("active", false)) c.startForegroundService(new Intent(c, BuzzService.class));
+                Link.send(c, Link.QUERY, "");
+            }
             catch (RuntimeException e) { Link.error(c, "После перезапуска открой Alarmy Bridge"); }
         }
     }

@@ -27,11 +27,12 @@ public class WatchActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         Link.prefs(this).edit().putBoolean("enabled", true).apply();
-        startForegroundService(new Intent(this, BuzzService.class));
+        if (Link.prefs(this).getBoolean("active", false)) startForegroundService(new Intent(this, BuzzService.class));
+        Link.send(this, Link.QUERY, "");
     }
     private void update() {
         var p = Link.prefs(this); boolean battery = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        status.setText((BuzzService.instance != null ? "Приём включён" : "Включи приём")
+        status.setText((p.getBoolean("enabled", false) ? "Приём включён" : "Включи приём")
             + "\n" + (p.getBoolean("active", false) ? "Выключи Alarmy на телефоне" : "Жду будильник")
             + "\nФон: " + (battery ? "разрешён" : "нужна настройка")
             + (p.contains("receivedAt") ? "\nПоследний обмен: " + ((System.currentTimeMillis()-p.getLong("receivedAt", 0))/1000) + " с назад\nВ ожидании опрос отключён" : "\nНет сигнала телефона")

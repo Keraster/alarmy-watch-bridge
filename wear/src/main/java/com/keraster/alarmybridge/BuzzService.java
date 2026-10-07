@@ -13,6 +13,10 @@ public class BuzzService extends Service {
     private PowerManager.WakeLock wake;
     private boolean vibrating;
     private long testUntil;
+    private int lastStartId;
+    private final Runnable finishIdle = () -> {
+        if (!vibrating) { instance = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(lastStartId); }
+    };
     private final Runnable tick = new Runnable() {
         public void run() {
             apply();
@@ -27,17 +31,18 @@ public class BuzzService extends Service {
         channel.setSound(null, null); channel.enableVibration(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
         startForeground(1, notification());
-        apply(); Link.send(this, Link.QUERY, "");
+        Link.send(this, Link.QUERY, "");
     }
     private Notification notification() {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, WatchActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "bridge").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Alarmy Bridge")
-            .setContentText(Link.prefs(this).getBoolean("active", false) ? "Выключи будильник на телефоне" : "Ожидание Alarmy")
+            .setContentText(Link.prefs(this).getBoolean("active", false) ? "Выключи будильник на телефоне" : "Проверка вибрации")
             .setContentIntent(open).setOngoing(true).setLocalOnly(true).build();
     }
     public void receive(String path, String payload) {
-        h.post(() -> {
+        Runnable command = () -> {
+            h.removeCallbacks(finishIdle);
             try {
                 if (Link.TEST.equals(path)) {
                     testUntil = SystemClock.elapsedRealtime() + 10000;
@@ -47,19 +52,22 @@ public class BuzzService extends Service {
                     }, 10050);
                 } else if (Link.STATE.equals(path)) {
                     var j = new JSONObject(payload); long rev = j.getLong("revision"); var p = Link.prefs(this);
-                    if (!AlarmRule.acceptRevision(p.getLong("revision", -1), rev)) return;
+                    if (!AlarmRule.acceptRevision(p.getLong("revision", -1), rev)) { apply(); return; }
                     p.edit().putLong("revision", rev).putBoolean("active", j.getBoolean("active"))
                         .putLong("receivedAt", System.currentTimeMillis()).remove("error").commit();
                 }
                 apply();
-                getSystemService(NotificationManager.class).notify(1, notification());
+                if (vibrating) getSystemService(NotificationManager.class).notify(1, notification());
                 Link.send(this, Link.ACK, vibrating ? "вибрация включена" : "готовы, ожидание");
                 android.util.Log.i("AlarmyBridge", "state active=" + Link.prefs(this).getBoolean("active", false) + " vibrating=" + vibrating);
-            } catch (Exception e) { Link.error(this, e.toString()); }
-        });
+            } catch (Exception e) { Link.error(this, e.toString()); apply(); }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) command.run(); else h.post(command);
     }
     private void apply() {
         boolean should = Link.prefs(this).getBoolean("active", false) || SystemClock.elapsedRealtime() < testUntil;
+        h.removeCallbacks(finishIdle);
+        if (!should) h.postDelayed(finishIdle, 250);
         if (should == vibrating) return;
         if (should) {
             if (!wake.isHeld()) wake.acquire();
@@ -74,7 +82,11 @@ public class BuzzService extends Service {
         if (should) h.postDelayed(tick, 15000);
     }
     @Override public int onStartCommand(Intent i, int flags, int id) {
+        instance = this;
+        startForeground(1, notification());
+        lastStartId = id;
         if (i != null && i.getAction() != null) receive(i.getAction(), i.getStringExtra("payload"));
+        else apply();
         return START_STICKY;
     }
     @Override public IBinder onBind(Intent i) { return null; }
